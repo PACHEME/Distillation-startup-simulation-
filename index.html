@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PA Plant Start-up Training Simulator | DCS Operator Certification</title>
+<style>
+/* ============================================================
+   GLOBAL / RESET
+   ============================================================ */
+* { box-sizing: border-box; }
+html,body { margin:0; padding:0; height:100%; }
+body {
+  font-family: 'Segoe UI', Tahoma, Verdana, sans-serif;
+  background: radial-gradient(ellipse at top, #0c1622 0%, #060c14 100%);
+  color: #d6e2ef;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+::-webkit-scrollbar { width: 8px; height:8px; }
+::-webkit-scrollbar-thumb { background:#2a3a5a; border-radius:4px; }
+::-webkit-scrollbar-track { background:#0c1622; }
+
+button {
+  font-family: inherit; cursor: pointer; border:none; border-radius:6px;
+  transition: transform .12s, box-shadow .12s, background .2s;
+}
+button:active { transform: scale(0.96); }
+button:disabled { opacity:.35; cursor:not-allowed; filter:grayscale(.4); }
+
+.hidden { display:none !important; }
+
+/* ============================================================
+   TOP BAR
+   ============================================================ */
+#topbar {
+  display:flex; align-items:center; justify-content:space-between;
+  background: linear-gradient(90deg,#0d1b2a 0%,#14213d 60%,#0d1b2a 100%);
+  border-bottom: 3px solid #f4a300;
+  padding: 10px 18px; flex-wrap:wrap; gap:10px;
+  position: sticky; top:0; z-index: 40;
+  box-shadow: 0 4px 18px rgba(0,0,0,.5);
+}
+#topbar .brand { display:flex; align-items:center; gap:10px; }
+#topbar .brand .logo {
+  width:38px;height:38px;border-radius:8px;background:linear-gradient(135deg,#f4a300,#ff6f00);
+  display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;color:#0d1b2a;
+  box-shadow:0 0 14px rgba(244,163,0,.6);
+}
+#topbar .brand h1 { margin:0;font-size:17px;color:#f4a300;letter-spacing:.3px; }
+#topbar .brand .sub { font-size:11px; color:#7c93ad; }
+
+.topstats { display:flex; gap:16px; flex-wrap:wrap; align-items:center; }
+.tstat { text-align:center; min-width:64px; }
+.tstat .v { font-size:18px; font-weight:700; }
+.tstat .l { font-size:10px; color:#7c93ad; text-transform:uppercase; letter-spacing:.5px; }
+.good{color:#4caf50;} .warn{color:#f4a300;} .bad{color:#e53935; animation:pulse 1s infinite;}
+@keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.45;} }
+
+.modebar { display:flex; gap:6px; }
+.modebtn {
+  background:#1b263b; color:#9db3c8; padding:6px 10px; font-size:11px; border-radius:6px; border:1px solid #2a3a5a;
+}
+.modebtn.active { background:#f4a300; color:#0d1b2a; border-color:#f4a300; font-weight:700; }
+
+.topactions button {
+  background:#1b263b; color:#d6e2ef; border:1px solid #2a3a5a; padding:7px 10px; font-size:12px; border-radius:6px;
+}
+.topactions button:hover { background:#26395c; }
+.topactions .danger { border-color:#e53935; color:#e53935; }
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+#layout { display:grid; grid-template-columns: 1.35fr 1fr 0.95fr; gap:14px; padding:14px; }
+@media (max-width: 1100px){ #layout{ grid-template-columns: 1fr; } }
+
+.panel {
+  background: linear-gradient(180deg,#101d33,#0c1626);
+  border:1px solid #213253; border-radius: 12px; padding: 14px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.35);
+}
+.panel > h2 {
+  margin:0 0 10px; font-size:14px; color:#f4a300; letter-spacing:.4px;
+  display:flex; align-items:center; justify-content:space-between;
+  border-bottom:1px solid #213253; padding-bottom:8px;
+}
+.panel > h2 .badge { font-size:10px; background:#1b263b; padding:2px 8px; border-radius:10px; color:#9db3c8; }
+
+/* ============================================================
+   PROCESS DIAGRAM
+   ============================================================ */
+#diagramWrap { overflow:auto; }
+#flowSvg { width:100%; min-width:640px; height:auto; display:block; }
+.eq-box {
+  fill:#142238; stroke:#3a5180; stroke-width:1.4; rx:6; cursor:pointer; transition:fill .25s, stroke .25s;
+}
+.eq-box:hover { stroke:#f4a300; }
+.eq-box.running { fill:#16331f; stroke:#4caf50; }
+.eq-box.open { fill:#16331f; stroke:#4caf50; }
+.eq-box.alarm { fill:#3a1212; stroke:#e53935; animation:boxblink 1s infinite; }
+@keyframes boxblink { 0%,100%{stroke-opacity:1;} 50%{stroke-opacity:.3;} }
+.eq-label { fill:#cfe0f2; font-size:10.5px; font-family:'Segoe UI',sans-serif; pointer-events:none; user-select:none; }
+.eq-sub { fill:#7c93ad; font-size:8.5px; pointer-events:none; user-select:none; }
+.pipe { stroke:#3a5180; stroke-width:5; fill:none; }
+.pipe.flowing { stroke:#2f7fd6; stroke-dasharray: 8 6; animation: flowmove 1s linear infinite; }
+@keyframes flowmove { to { stroke-dashoffset:-28; } }
+.pipe.steam { stroke:#f4a300; }
+.pipe.vacline { stroke:#9b59b6; }
+.tank-fill { fill:#2f7fd6; opacity:.55; }
+
+/* ============================================================
+   STEP CONSOLE
+   ============================================================ */
+#stepCard {
+  background:#0c1626; border:1px solid #2a3a5a; border-radius:10px; padding:14px; margin-bottom:12px;
+}
+#stepCard .stepnum {
+  display:inline-block; background:#f4a300; color:#0d1b2a; font-weight:800; font-size:12px;
+  padding:3px 10px; border-radius:14px; margin-bottom:6px;
+}
+#stepCard h3 { margin:6px 0; font-size:16px; color:#fff; }
+#stepCard p.desc { font-size:13px; color:#a9bdd2; margin:4px 0 10px; line-height:1.45; }
+.stepActions { display:flex; flex-wrap:wrap; gap:8px; }
+.actbtn {
+  background:#1c3a5e; color:#cfe7ff; border:1px solid #2f5d8a; padding:9px 14px; font-size:12.5px; border-radius:7px; font-weight:600;
+}
+.actbtn:hover:not(:disabled) { background:#27517f; box-shadow:0 0 10px rgba(47,127,214,.5); }
+.actbtn.done { background:#16331f; border-color:#4caf50; color:#a8e6b0; }
+
+#checklist { max-height: 220px; overflow-y:auto; font-size:12px; }
+.cl-item { display:flex; align-items:center; gap:8px; padding:5px 4px; border-bottom:1px dashed #1d2c47; }
+.cl-item .dot { width:9px;height:9px;border-radius:50%; background:#2a3a5a; flex-shrink:0; }
+.cl-item.done .dot { background:#4caf50; }
+.cl-item.current .dot { background:#f4a300; box-shadow:0 0 6px #f4a300; }
+.cl-item.done span { color:#7c93ad; text-decoration:line-through; }
+.cl-item.current span { color:#fff; font-weight:600; }
+
+/* residence timer */
+#residenceBox { margin-top:10px; padding:10px; background:#0c1626; border:1px solid #2a3a5a; border-radius:8px; display:none; }
+#residenceBox.show { display:block; }
+.progressbar { height:14px; background:#142238; border-radius:7px; overflow:hidden; border:1px solid #2a3a5a; }
+.progressbar > div { height:100%; background:linear-gradient(90deg,#2f7fd6,#4caf50); width:0%; transition:width .4s; }
+.ffrow { display:flex; gap:8px; margin-top:8px; align-items:center; }
+
+/* ============================================================
+   GAUGES
+   ============================================================ */
+.gaugegrid { display:grid; grid-template-columns: repeat(2,1fr); gap:10px; margin-top:8px; }
+.gauge { background:#0c1626; border:1px solid #213253; border-radius:8px; padding:8px 10px; }
+.gauge .gl { font-size:10.5px; color:#7c93ad; display:flex; justify-content:space-between; }
+.gauge .gv { font-size:17px; font-weight:700; margin-top:2px; }
+.gauge .gbar { height:6px; background:#142238; border-radius:3px; margin-top:6px; overflow:hidden; }
+.gauge .gbar > div { height:100%; border-radius:3px; transition:width .4s,background .3s; }
+
+/* ============================================================
+   ALARMS / INSTRUCTOR
+   ============================================================ */
+.alarm-active {
+  background:#33120f; border:1px solid #e53935; border-radius:8px; padding:9px 10px; margin-bottom:7px; font-size:12.5px;
+  animation:blinkbg 1.1s infinite; display:flex; justify-content:space-between; align-items:center; gap:8px;
+}
+@keyframes blinkbg { 0%,100%{background:#33120f;} 50%{background:#511414;} }
+.alarm-active button { background:#e53935; color:#fff; font-size:11px; padding:4px 8px; border-radius:5px; }
+.alarm-none { text-align:center; color:#4caf50; font-size:12.5px; padding:14px 0; }
+#alarmHistory { max-height:140px; overflow-y:auto; font-size:11px; color:#7c93ad; }
+#alarmHistory div { padding:3px 0; border-bottom:1px dashed #1d2c47; }
+
+.instr-msg {
+  background:#0c1626; border-left:3px solid #2f7fd6; padding:8px 10px; margin-bottom:6px; font-size:12.5px; border-radius:0 6px 6px 0;
+}
+.instr-msg.ok { border-color:#4caf50; }
+.instr-msg.err { border-color:#e53935; }
+.instr-msg.tip { border-color:#f4a300; }
+.instr-msg .tag { font-size:9.5px; text-transform:uppercase; color:#7c93ad; letter-spacing:.5px; }
+#instructorFeed { max-height: 230px; overflow-y:auto; display:flex; flex-direction:column-reverse; }
+
+/* ============================================================
+   TRENDS
+   ============================================================ */
+#trendsGrid { display:grid; grid-template-columns: repeat(3,1fr); gap:10px; }
+@media (max-width:1100px){ #trendsGrid{ grid-template-columns: repeat(2,1fr);} }
+.trendbox { background:#0c1626; border:1px solid #213253; border-radius:8px; padding:6px 8px; }
+.trendbox .tlabel { font-size:10.5px; color:#7c93ad; margin-bottom:3px; }
+canvas.trendcanvas { width:100%; height:70px; display:block; }
+
+/* ============================================================
+   EMERGENCY PANEL
+   ============================================================ */
+#emergencyGrid { display:grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap:8px; }
+.emerbtn {
+  background:#2a1414; border:1px solid #6b2424; color:#ffb3b3; padding:8px; font-size:11.5px; border-radius:7px; font-weight:600;
+}
+.emerbtn:hover:not(:disabled) { background:#3a1a1a; }
+
+/* ============================================================
+   MODALS
+   ============================================================ */
+.modal-overlay {
+  position:fixed; inset:0; background:rgba(2,6,12,.86); display:flex; align-items:center; justify-content:center; z-index:100; padding:18px;
+}
+.modal-box {
+  background:#101d33; border:1px solid #2a3a5a; border-radius:14px; padding:24px; max-width:560px; width:100%; max-height:88vh; overflow-y:auto;
+  box-shadow: 0 10px 50px rgba(0,0,0,.6);
+}
+.modal-box h2 { color:#f4a300; margin-top:0; }
+.modal-box table { width:100%; font-size:13px; border-collapse:collapse; margin:10px 0; }
+.modal-box td { padding:5px 4px; border-bottom:1px dashed #213253; }
+.modal-box td:first-child { color:#7c93ad; width:45%; }
+.closebtn { background:#1b263b; border:1px solid #2a3a5a; color:#d6e2ef; padding:8px 16px; border-radius:7px; margin-top:10px; }
+.bigbtn { background:#f4a300; color:#0d1b2a; font-weight:800; padding:12px 22px; border-radius:8px; font-size:15px; }
+.bigbtn:hover { background:#ffc14d; }
+
+#welcomeOverlay ul { font-size:13px; line-height:1.5; color:#c5d1de; }
+#welcomeOverlay .modal-box { max-width:600px; text-align:left; }
+
+@media print {
+  body * { visibility:hidden; }
+  #reportPrintArea, #reportPrintArea * { visibility:visible; }
+  #reportPrintArea { position:absolute; left:0; top:0; width:100%; color:#000; background:#fff; }
+}
+
+/* ============================================================
+   MANUAL CONTROLS / MISTAKE HIGHLIGHTING (added)
+   ============================================================ */
+.manctrl-row { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.manctrl-label { width:160px; font-size:12.5px; color:#cfe0f2; }
+.manctrl-row input[type=range] { flex:1; accent-color:#f4a300; }
+.manctrl-val { width:54px; text-align:right; font-size:12.5px; font-weight:700; color:#f4a300; }
+.manctrl-row input:disabled { opacity:.35; }
+.manctrl-hint { font-size:10.5px; color:#7c93ad; margin:-6px 0 10px 0; }
+
+#mistakeToast {
+  position:fixed; top:70px; left:50%; transform:translate(-50%,-20px);
+  background:linear-gradient(90deg,#5a1414,#7a1c1c); border:2px solid #e53935; color:#ffdcdc;
+  padding:12px 22px; border-radius:10px; font-size:13.5px; font-weight:600; z-index:200;
+  opacity:0; pointer-events:none; transition:opacity .25s, transform .25s; box-shadow:0 6px 24px rgba(229,57,53,.5);
+  max-width:480px; text-align:left; line-height:1.5;
+}
+#mistakeToast .mt-reason { font-weight:800; font-size:14px; display:block; margin-bottom:4px; }
+#mistakeToast .mt-solution { font-weight:500; font-size:12.5px; color:#ffe9c2; display:block; }
+#mistakeToast.show { opacity:1; transform:translate(-50%,0); }
+
+.gauge.flash { border-color:#e53935 !important; box-shadow:0 0 16px rgba(229,57,53,.85); animation: gaugeFlash .6s ease-in-out 3; }
+@keyframes gaugeFlash { 0%,100%{ background:#0c1626; } 50%{ background:#3a1212; } }
+
+body.shake { animation: shakeAnim .4s; }
+@keyframes shakeAnim {
+  0%,100% { transform:translateX(0); }
+  20% { transform:translateX(-6px); }
+  40% { transform:translateX(6px); }
+  60% { transform:translateX(-4px); }
+  80% { transform:translateX(4px); }
+}
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     WELCOME / START OVERLAY
+============================================================ -->
+<div id="welcomeOverlay" class="modal-overlay">
+  <div class="modal-box">
+    <h2>⚗️ PA Plant Start-up Training Simulator</h2>
+    <p style="font-size:13px;color:#a9bdd2;">DCS-style operator certification trainer — Phthalic Anhydride plant start-up, Sheets 09–12, Lurgi design.</p>
+    <ul>
+      <li>20-step start-up sequence with hard interlocks — you cannot skip steps.</li>
+      <li>Real-time alarms, trends, AI instructor feedback, and scoring.</li>
+      <li>Residence time stage (14–16 hrs) includes Fast-Forward mode.</li>
+      <li>Choose a training mode below. Exam Mode hides hints and records your result.</li>
+    </ul>
+    <div class="modebar" style="margin:14px 0;">
+      <button class="modebtn active" data-mode="guided">Guided</button>
+      <button class="modebtn" data-mode="practice">Practice</button>
+      <button class="modebtn" data-mode="exam">Exam</button>
+      <button class="modebtn" data-mode="expert">Expert</button>
+    </div>
+    <div id="resumeRow" class="hidden" style="margin-bottom:10px;font-size:12px;color:#f4a300;">
+      Saved progress found — Resume or start fresh below.
+    </div>
+    <button class="bigbtn" id="startBtn">Start Training</button>
+    <button class="closebtn hidden" id="resumeBtn">Resume Saved Session</button>
+  </div>
+</div>
+
+<div id="mistakeToast"></div>
+
+<!-- ============================================================
+     TOP BAR
+============================================================ -->
+<div id="topbar">
+  <div class="brand">
+    <div class="logo">PA</div>
+    <div>
+      <h1>PA Plant Start-up Simulator</h1>
+      <div class="sub">DCS Operator Certification — Sheets 09–12</div>
+    </div>
+  </div>
+
+  <div class="topstats">
+    <div class="tstat"><div class="v" id="simClock">Day 0 · 00:00</div><div class="l">Sim Time</div></div>
+    <div class="tstat"><div class="v" id="scoreDisplay">0</div><div class="l">Score</div></div>
+    <div class="tstat"><div class="v" id="mistakeDisplay">0</div><div class="l">Mistakes</div></div>
+    <div class="tstat"><div class="v" id="stepDisplay">1 / 20</div><div class="l">Step</div></div>
+  </div>
+
+  <div class="modebar" id="modeBarTop">
+    <button class="modebtn" data-mode="guided">Guided</button>
+    <button class="modebtn" data-mode="practice">Practice</button>
+    <button class="modebtn" data-mode="exam">Exam</button>
+    <button class="modebtn" data-mode="expert">Expert</button>
+  </div>
+
+  <div class="topactions">
+    <button id="saveBtn">💾 Save</button>
+    <button id="loadBtn">📂 Load</button>
+    <button class="danger" id="resetBtn">⟲ Reset</button>
+  </div>
+</div>
+
+<!-- ============================================================
+     MAIN LAYOUT
+============================================================ -->
+<div id="layout">
+
+  <!-- LEFT: Process Diagram + Gauges -->
+  <div class="col-left">
+    <div class="panel" id="diagramPanel">
+      <h2>Process Flow Diagram <span class="badge">Click equipment for details</span></h2>
+      <div id="diagramWrap">
+        <svg id="flowSvg" viewBox="0 0 980 560" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <div class="gaugegrid" id="gaugeGrid"></div>
+    </div>
+
+    <div class="panel" style="margin-top:14px;">
+      <h2>Process Trends <span class="badge">Live</span></h2>
+      <div id="trendsGrid"></div>
+    </div>
+  </div>
+
+  <!-- CENTER: Step Console -->
+  <div class="col-center">
+    <div class="panel">
+      <h2>Start-up Sequence <span class="badge" id="modeBadge">GUIDED MODE</span></h2>
+      <div id="stepCard">
+        <span class="stepnum" id="stepNumTag">STEP 1</span>
+        <h3 id="stepTitle">—</h3>
+        <p class="desc" id="stepDesc">—</p>
+        <div class="stepActions" id="stepActions"></div>
+
+        <div id="residenceBox">
+          <div style="font-size:12.5px;margin-bottom:6px;">⏱ Residence Time: <b id="residTimeVal">0.0 / 0.0 hrs</b></div>
+          <div class="progressbar"><div id="residProgress"></div></div>
+          <div class="ffrow">
+            <button class="actbtn" id="ffBtn">⏩ Fast Forward x10</button>
+            <button class="actbtn" id="ffMaxBtn">⏭ Skip to Complete</button>
+          </div>
+        </div>
+      </div>
+
+      <h2 style="margin-top:6px;">Checklist <span class="badge" id="progressBadge">0%</span></h2>
+      <div id="checklist"></div>
+    </div>
+
+    <div class="panel" style="margin-top:14px;">
+      <h2>Emergency Scenarios <span class="badge">Training Only</span></h2>
+      <div id="emergencyGrid"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Alarms + Instructor -->
+  <div class="col-right">
+    <div class="panel">
+      <h2>Active Alarms <span class="badge" id="alarmCountBadge">0</span></h2>
+      <div id="activeAlarms"><div class="alarm-none">✓ No active alarms</div></div>
+      <h2 style="margin-top:10px;font-size:12.5px;">Alarm History</h2>
+      <div id="alarmHistory"></div>
+    </div>
+
+    <div class="panel" style="margin-top:14px;">
+      <h2>AI Instructor</h2>
+      <div id="instructorFeed"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================
+     EQUIPMENT DETAIL MODAL
+============================================================ -->
+<div id="eqModal" class="modal-overlay hidden">
+  <div class="modal-box">
+    <h2 id="eqModalTitle">Equipment</h2>
+    <table id="eqModalTable"></table>
+    <button class="closebtn" onclick="closeEqModal()">Close</button>
+  </div>
+</div>
+
+<!-- ============================================================
+     REPORT MODAL
+============================================================ -->
+<div id="reportModal" class="modal-overlay hidden">
+  <div class="modal-box" id="reportPrintArea">
+    <h2 id="reportTitle">Training Report</h2>
+    <table id="reportTable"></table>
+    <h3 style="color:#f4a300;font-size:13px;">Mistakes Log</h3>
+    <div id="reportMistakes" style="font-size:12px;color:#a9bdd2;"></div>
+    <h3 style="color:#f4a300;font-size:13px;">Recommendations</h3>
+    <div id="reportRecs" style="font-size:12px;color:#a9bdd2;"></div>
+  </div>
+</div>
+<div id="reportButtons" class="hidden" style="position:fixed;bottom:20px;right:20px;z-index:101;display:flex;gap:8px;">
+  <button class="closebtn" onclick="document.getElementById('reportModal').classList.add('hidden');document.getElementById('reportButtons').classList.add('hidden');">Close</button>
+  <button class="bigbtn" onclick="window.print()">🖨 Export / Print PDF</button>
+</div>
+
+<script>
+/* ===================================================================
+   PA PLANT START-UP TRAINING SIMULATOR
+   Core Engine: equipment model, 20-step sequence, interlocks, alarms,
+   trends, AI instructor, scoring, modes, emergency scenarios.
+   =================================================================== */
+
+/* ---------------------------------------------------------------
+   1. EQUIPMENT MODEL
+   Each item: id, name, category, layout box (x,y,w,h) for SVG,
+   live state: status, temp, pressure, level, valve, running, alarm
+---------------------------------------------------------------- */
+const EQUIPMENT = {
+  steamManifold: { name:"Steam Manifold", cat:"Steam System", x:30,  y:25,  w:120, h:42, status:"Idle", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+  steamTraps:    { name:"Steam Traps",    cat:"Steam System", x:165, y:25,  w:110, h:42, status:"Idle", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+  drainValves:   { name:"Drain Valves",   cat:"Steam System", x:290, y:25,  w:110, h:42, status:"Closed", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+  htOilPumps:    { name:"HT Oil Pumps",   cat:"Steam System", x:415, y:25,  w:120, h:42, status:"Stopped", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+  ejectors:      { name:"Ejectors",       cat:"Vacuum System", x:550, y:25, w:110, h:42, status:"Stopped", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+  uv417:         { name:"UV-417",         cat:"Vacuum System", x:675, y:25, w:100, h:42, status:"Closed", temp:25, pressure:0, level:0, valve:0, running:false, alarm:false },
+
+  f41a: { name:"F-41 A", cat:"Process Vessel", x:30,  y:110, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+  f41b: { name:"F-41 B", cat:"Process Vessel", x:130, y:110, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+  f41c: { name:"F-41 C", cat:"Process Vessel", x:230, y:110, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+  f44:  { name:"F-44",   cat:"Process Vessel", x:330, y:110, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+  f51:  { name:"F-51",   cat:"Process Vessel", x:430, y:110, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+
+  d43: { name:"D-43", cat:"Column", x:30,  y:200, w:110, h:65, status:"Idle", temp:25, pressure:1, level:0, valve:0, running:false, alarm:false },
+  d45: { name:"D-45", cat:"Column", x:160, y:200, w:110, h:65, status:"Idle", temp:25, pressure:1, level:0, valve:0, running:false, alarm:false },
+  f47: { name:"F-47", cat:"Process Vessel", x:290, y:200, w:100, h:65, status:"Empty", temp:25, pressure:1, level:0, valve:0, running:false, alarm:false },
+  f48: { name:"F-48", cat:"Process Vessel", x:410, y:200, w:100, h:65, status:"Idle", temp:25, pressure:1, level:0, valve:100, running:false, alarm:false },
+
+  e41: { name:"E-41", cat:"Heat Exchanger", x:30,  y:300, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:50, running:false, alarm:false },
+  e44: { name:"E-44", cat:"Heat Exchanger", x:130, y:300, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:50, running:false, alarm:false },
+  e46: { name:"E-46", cat:"Heat Exchanger", x:230, y:300, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:50, running:false, alarm:false },
+  e48: { name:"E-48", cat:"Heat Exchanger", x:330, y:300, w:90, h:55, status:"Idle", temp:25, pressure:1, level:0, valve:50, running:false, alarm:false },
+
+  g48Pump: { name:"G-48 Pump", cat:"Transfer", x:440, y:300, w:110, h:55, status:"Stopped", temp:25, pressure:1, level:0, valve:0, running:false, alarm:false },
+  flaker:  { name:"Flaker",    cat:"Finishing", x:570, y:300, w:110, h:55, status:"Stopped", temp:25, pressure:1, level:0, valve:0, running:false, alarm:false },
+};
+
+/* ---------------------------------------------------------------
+   2. GLOBAL PROCESS STATE
+---------------------------------------------------------------- */
+const PROC = {
+  steamAvailable:false, condensateRemoved:false, drainsOpen:false, trapsChecked:false,
+  htPumpsRunning:false, ventsClosed:false, ejectorsRunning:false,
+  steamHeatingF44:false, steamHeatingF48:false,
+  vacuumRamping:false, vacuumEstablished:false,
+  f47Filled:false, blowdownClosed:false, drainsAllClosed:false,
+  feedIntroduced:false, residenceStarted:false, residenceComplete:false,
+  d43LinedUp:false, d45LinedUp:false, productTransferredF48:false,
+  g48Started:false, transferredE48:false, productCooled:false,
+  transferredFlaker:false, productionComplete:false,
+
+  temp:25, pressure:1.0, vacuum:0, steamPressure:0, purity:0, flow:0, level:0,
+  residenceHours:0, residenceTarget:15, ffActive:false,
+};
+
+let currentStepIndex = 0;
+let score = 0;
+let mistakes = 0;
+let mistakesLog = [];
+let alarmHistory = [];
+let activeAlarms = {}; // key: alarmId -> {label, severity, countdown}
+let mode = "guided";
+let simTicks = 0;
+let sessionStartTick = 0;
+let trendData = { temp:[], pressure:[], vacuum:[], level:[], purity:[], flow:[] };
+const TREND_LEN = 50;
+let failedSession = false;
+
+/* ---------------------------------------------------------------
+   3. STEP DEFINITIONS (exact 20-step sequence)
+---------------------------------------------------------------- */
+const STEPS = [
+{ id:1, title:"Ensure Steam Circuit Available", desc:"Verify the steam header is pressurised and available to the unit before any other action.",
+  actions:[{label:"Check Steam Circuit", requires:()=>({ok:true}), exec:()=>{ PROC.steamAvailable=true; PROC.steamPressure=4.5; EQUIPMENT.steamManifold.status="Available"; }}] },
+
+{ id:2, title:"Remove Condensate", desc:"Drain accumulated condensate from the steam manifold before introducing full steam flow.",
+  actions:[{label:"Remove Condensate", requires:()=>PROC.steamAvailable?{ok:true}:{ok:false,msg:"No Steam — condensate removal blocked.",sol:"Complete Step 1 (Ensure Steam Circuit Available) first."}, exec:()=>{ PROC.condensateRemoved=true; EQUIPMENT.steamManifold.status="Condensate Removed"; }}] },
+
+{ id:3, title:"Open Drain Valves", desc:"Open all low-point drain valves on the steam distribution circuit.",
+  actions:[{label:"Open Drain Valves", requires:()=>PROC.condensateRemoved?{ok:true}:{ok:false,msg:"Condensate not removed — cannot open drains.",sol:"Go back and Remove Condensate (Step 2) first."}, exec:()=>{ PROC.drainsOpen=true; EQUIPMENT.drainValves.status="Open"; EQUIPMENT.drainValves.valve=100; }}] },
+
+{ id:4, title:"Check Steam Traps", desc:"Inspect steam traps for correct operation prior to starting heating equipment.",
+  actions:[{label:"Check Steam Traps", requires:()=>PROC.drainsOpen?{ok:true}:{ok:false,msg:"Drain valves not open — cannot verify traps.",sol:"Open Drain Valves (Step 3) before checking traps."}, exec:()=>{ PROC.trapsChecked=true; EQUIPMENT.steamTraps.status="Checked OK"; }}] },
+
+{ id:5, title:"Start HT Oil Pumps", desc:"Start the High Temperature Oil pumps to begin circulating heating medium.",
+  actions:[{label:"Start HT Oil Pumps", requires:()=>(PROC.steamAvailable&&PROC.condensateRemoved&&PROC.drainsOpen&&PROC.trapsChecked)?{ok:true}:{ok:false,msg:"No Steam — Pump cannot start.",sol:"Ensure steam is available, condensate removed, drains open, and traps checked (Steps 1-4) before starting the pumps."}, exec:()=>{ PROC.htPumpsRunning=true; EQUIPMENT.htOilPumps.status="Running"; EQUIPMENT.htOilPumps.running=true; }}] },
+
+{ id:6, title:"Close Vents at 100°C", desc:"Once process temperature reaches 100°C, close vents on F-41 A/B/C, F-44, F-48 and F-51.",
+  actions:[{label:"Close Vents (F-41 A/B/C, F-44, F-48, F-51)", requires:()=>(PROC.temp>=100)?{ok:true}:{ok:false,msg:"Temperature below 100°C — cannot close vents.",sol:"Wait for HT Oil heating to raise process temperature to 100°C before closing vents."}, exec:()=>{
+      PROC.ventsClosed=true;
+      ["f41a","f41b","f41c","f44","f48","f51"].forEach(k=>{ EQUIPMENT[k].valve=0; EQUIPMENT[k].status="Vent Closed"; });
+  }}] },
+
+{ id:7, title:"Start Ejectors", desc:"Start the vacuum ejector system now that vents are isolated.",
+  actions:[{label:"Start Ejectors", requires:()=>PROC.ventsClosed?{ok:true}:{ok:false,msg:"Vents not closed — ejectors cannot start.",sol:"Close all vents on F-41 A/B/C, F-44, F-48, F-51 (Step 6) before starting ejectors."}, exec:()=>{ PROC.ejectorsRunning=true; EQUIPMENT.ejectors.status="Running"; EQUIPMENT.ejectors.running=true; }}] },
+
+{ id:8, title:"Apply Steam Heating (F-44 / F-48)", desc:"Apply steam heating to F-44 and F-48 to bring product to process temperature.",
+  actions:[{label:"Apply Steam Heating F-44 & F-48", requires:()=>PROC.ejectorsRunning?{ok:true}:{ok:false,msg:"Ejectors not running — heating blocked.",sol:"Start the Ejectors (Step 7) before applying steam heating."}, exec:()=>{ PROC.steamHeatingF44=true; PROC.steamHeatingF48=true; EQUIPMENT.f44.status="Steam Heating"; EQUIPMENT.f48.status="Steam Heating"; }}] },
+
+{ id:9, title:"Create & Hold Vacuum", desc:"Open UV-417 and establish system vacuum. Hold vacuum and monitor for unexpected drops.",
+  actions:[{label:"Start Vacuum (UV-417)", requires:()=>(PROC.steamHeatingF44&&PROC.steamHeatingF48)?{ok:true}:{ok:false,msg:"Heating not established — vacuum cannot be created.",sol:"Apply steam heating to F-44 and F-48 (Step 8) before creating vacuum."}, exec:()=>{ PROC.vacuumRamping=true; EQUIPMENT.uv417.status="Open"; EQUIPMENT.uv417.running=true; }}] },
+
+{ id:10, title:"Fill F-47", desc:"Fill vessel F-47 now that vacuum is stable and established.",
+  actions:[{label:"Fill F-47", requires:()=>PROC.vacuumEstablished?{ok:true}:{ok:false,msg:"Vacuum not established — cannot fill F-47.",sol:"Wait for vacuum to fully ramp up and establish (Step 9) before filling F-47."}, exec:()=>{ PROC.f47Filled=true; EQUIPMENT.f47.status="Filling"; }}] },
+
+{ id:11, title:"Close Blowdown Valves", desc:"Ensure blowdown valves on E-41, E-44, E-46 and E-48 are fully closed.",
+  actions:[{label:"Close Blowdown Valves (E-41, E-44, E-46, E-48)", requires:()=>PROC.f47Filled?{ok:true}:{ok:false,msg:"F-47 not filled — sequence violation.",sol:"Fill F-47 (Step 10) before closing blowdown valves."}, exec:()=>{
+      PROC.blowdownClosed=true;
+      ["e41","e44","e46","e48"].forEach(k=>{ EQUIPMENT[k].valve=0; EQUIPMENT[k].status="Blowdown Closed"; });
+  }}] },
+
+{ id:12, title:"Close All Drain Valves", desc:"Close every vessel and column drain valve across the unit prior to feed introduction.",
+  actions:[{label:"Close All Vessel / Column Drains", requires:()=>PROC.blowdownClosed?{ok:true}:{ok:false,msg:"Blowdown valves not closed — sequence violation.",sol:"Close blowdown valves on E-41/E-44/E-46/E-48 (Step 11) before closing drains."}, exec:()=>{
+      PROC.drainsAllClosed=true;
+      ["d43","d45","f41a","f41b","f41c","f44","f47","f48","f51"].forEach(k=>{ EQUIPMENT[k].status = EQUIPMENT[k].status+" / Drains Closed"; });
+  }}] },
+
+{ id:13, title:"Introduce Feed", desc:"Introduce feed to F-41 A, F-41 B and F-41 C.",
+  actions:[{label:"Introduce Feed (F-41 A/B/C)", requires:()=>(PROC.vacuumEstablished&&PROC.drainsAllClosed)?{ok:true}:{ok:false,msg:"Vacuum not established — feed cannot start.",sol:"Make sure vacuum is established and all drains are closed (Steps 9 & 12) before introducing feed."}, exec:()=>{
+      PROC.feedIntroduced=true; PROC.flow=12;
+      ["f41a","f41b","f41c"].forEach(k=>{ EQUIPMENT[k].status="Feeding"; EQUIPMENT[k].running=true; });
+  }}] },
+
+{ id:14, title:"Start Residence Timer", desc:"Start the residence timer. Standard duration is 14–16 hours. Use Fast Forward to accelerate training time.",
+  actions:[{label:"Start Residence Timer", requires:()=>PROC.feedIntroduced?{ok:true}:{ok:false,msg:"Feed not introduced — cannot start residence timer.",sol:"Introduce feed to F-41 A/B/C (Step 13) before starting the residence timer."}, exec:()=>{
+      PROC.residenceStarted=true; PROC.residenceTarget = +(14 + Math.random()*2).toFixed(1);
+  }},
+  {label:"Confirm Residence Complete & Continue", requires:()=>PROC.residenceComplete?{ok:true}:{ok:false,msg:"Residence Time incomplete — cannot continue.",sol:"Wait for the residence timer to reach target hours, or use Fast Forward to accelerate it."}, exec:()=>{}}] },
+
+{ id:15, title:"Line-up D-43 / D-45", desc:"After residence time is complete, line up D-43 and D-45 through UV-417.",
+  actions:[{label:"Line-up D-43 & D-45 via UV-417", requires:()=>PROC.residenceComplete?{ok:true}:{ok:false,msg:"Residence Time incomplete — cannot line-up D-43.",sol:"Let the residence timer finish (use Fast Forward if needed) before lining up D-43/D-45."}, exec:()=>{
+      PROC.d43LinedUp=true; PROC.d45LinedUp=true; EQUIPMENT.d43.status="Lined Up"; EQUIPMENT.d45.status="Lined Up";
+  }}] },
+
+{ id:16, title:"Transfer Product to F-48", desc:"Transfer the purified product stream to F-48.",
+  actions:[{label:"Transfer Product to F-48", requires:()=>(PROC.d43LinedUp&&PROC.d45LinedUp)?{ok:true}:{ok:false,msg:"Columns not lined up — transfer blocked.",sol:"Line up D-43 and D-45 through UV-417 (Step 15) before transferring product."}, exec:()=>{ PROC.productTransferredF48=true; EQUIPMENT.f48.status="Receiving Product"; }}] },
+
+{ id:17, title:"Start G-48 / Transfer to E-48", desc:"When purity reaches 99.9%, start G-48 and transfer product to E-48.",
+  actions:[{label:"Start G-48 & Transfer to E-48", requires:()=>(PROC.purity>=99.9)?{ok:true}:{ok:false,msg:"Purity below 99.9% — transfer blocked.",sol:"Wait for product purity to climb to 99.9% before starting G-48 and transferring."}, exec:()=>{
+      PROC.g48Started=true; PROC.transferredE48=true; EQUIPMENT.g48Pump.status="Running"; EQUIPMENT.g48Pump.running=true; EQUIPMENT.e48.status="Receiving";
+  }}] },
+
+{ id:18, title:"Cool Product", desc:"Cool the product stream through E-48 prior to flaking.", 
+  actions:[{label:"Cool Product (E-48)", requires:()=>PROC.transferredE48?{ok:true}:{ok:false,msg:"Product not in E-48 — cannot cool.",sol:"Start G-48 and transfer product to E-48 (Step 17) before cooling."}, exec:()=>{ PROC.productCooled=true; EQUIPMENT.e48.status="Cooling"; EQUIPMENT.e48.temp=40; }}] },
+
+{ id:19, title:"Transfer to Flaker", desc:"Transfer the cooled product to the Flaker for final solidification.",
+  actions:[{label:"Transfer to Flaker", requires:()=>PROC.productCooled?{ok:true}:{ok:false,msg:"Product not cooled — cannot transfer to Flaker.",sol:"Cool the product through E-48 (Step 18) before transferring to the Flaker."}, exec:()=>{ PROC.transferredFlaker=true; EQUIPMENT.flaker.status="Running"; EQUIPMENT.flaker.running=true; }}] },
+
+{ id:20, title:"Production Complete", desc:"Confirm completion of the start-up and production sequence, and generate the training report.",
+  actions:[{label:"Finish & Generate Report", requires:()=>PROC.transferredFlaker?{ok:true}:{ok:false,msg:"Sequence incomplete — cannot finish.",sol:"Complete Step 19 (Transfer to Flaker) before finishing."}, exec:()=>{ PROC.productionComplete=true; generateReport(); }}] },
+];
+
+/* ---------------------------------------------------------------
+   4. EMERGENCY SCENARIOS
+---------------------------------------------------------------- */
+const EMERGENCIES = [
+  { id:"steamFail", label:"Steam Failure", trigger(){ PROC.steamAvailable=false; EQUIPMENT.htOilPumps.running=false; EQUIPMENT.htOilPumps.status="Tripped"; raiseAlarm("steamFail","Steam Failure",30); },
+    recoverLabel:"Restore Steam Circuit", recover(){ PROC.steamAvailable=true; if(PROC.htPumpsRunning){ EQUIPMENT.htOilPumps.running=true; EQUIPMENT.htOilPumps.status="Running"; } clearAlarm("steamFail",true); } },
+
+  { id:"vacLoss", label:"Vacuum Loss", trigger(){ PROC.vacuum = Math.max(0, PROC.vacuum-50); raiseAlarm("vacLoss","Vacuum Loss",25); },
+    recoverLabel:"Re-establish Vacuum", recover(){ PROC.vacuum = Math.min(95, PROC.vacuum+50); clearAlarm("vacLoss",true); } },
+
+  { id:"pumpTrip", label:"Pump Trip", trigger(){ EQUIPMENT.htOilPumps.running=false; EQUIPMENT.htOilPumps.status="Tripped"; PROC.htPumpsRunning=false; raiseAlarm("pumpTrip","HT Oil Pump Trip",25); },
+    recoverLabel:"Restart Pump", recover(){ EQUIPMENT.htOilPumps.running=true; EQUIPMENT.htOilPumps.status="Running"; PROC.htPumpsRunning=true; clearAlarm("pumpTrip",true); } },
+
+  { id:"highPress", label:"High Pressure", trigger(){ PROC.pressure += 4; raiseAlarm("highPress","High Pressure",20); },
+    recoverLabel:"Vent / Relieve Pressure", recover(){ PROC.pressure = Math.max(1, PROC.pressure-4); clearAlarm("highPress",true); } },
+
+  { id:"valveFail", label:"Valve Failure", trigger(){ EQUIPMENT.uv417.alarm=true; raiseAlarm("valveFail","Valve Fault — UV-417",25); },
+    recoverLabel:"Switch to Manual Override", recover(){ EQUIPMENT.uv417.alarm=false; clearAlarm("valveFail",true); } },
+
+  { id:"powerFail", label:"Power Failure", trigger(){
+      Object.values(EQUIPMENT).forEach(e=>{ if(e.running){ e.running=false; e.status="Power Loss"; } });
+      raiseAlarm("powerFail","Plant Power Failure",30);
+    },
+    recoverLabel:"Restore Power", recover(){
+      if(PROC.htPumpsRunning) { EQUIPMENT.htOilPumps.running=true; EQUIPMENT.htOilPumps.status="Running"; }
+      if(PROC.ejectorsRunning){ EQUIPMENT.ejectors.running=true; EQUIPMENT.ejectors.status="Running"; }
+      if(PROC.g48Started){ EQUIPMENT.g48Pump.running=true; EQUIPMENT.g48Pump.status="Running"; }
+      clearAlarm("powerFail",true);
+    } },
+
+  { id:"esd", label:"Emergency Shutdown (ESD)", trigger(){
+      Object.values(EQUIPMENT).forEach(e=>{ e.running=false; });
+      raiseAlarm("esd","EMERGENCY SHUTDOWN ACTIVE",18);
+    },
+    recoverLabel:"Acknowledge ESD & Begin Recovery", recover(){ clearAlarm("esd",true); addInstructor("ESD acknowledged. Re-verify each interlock before resuming.","tip"); } },
+];
+
+/* ---------------------------------------------------------------
+   5. ALARMS
+---------------------------------------------------------------- */
+function raiseAlarm(id, label, countdown){
+  if(activeAlarms[id]) return;
+  activeAlarms[id] = { label, countdown };
+  alarmHistory.unshift({ time: simClockString(), label, type:"RAISED" });
+  addInstructor("⚠ "+label, "err");
+  renderAlarms();
+}
+function clearAlarm(id, resolvedByOperator){
+  if(!activeAlarms[id]) return;
+  const label = activeAlarms[id].label;
+  delete activeAlarms[id];
+  alarmHistory.unshift({ time: simClockString(), label, type: resolvedByOperator?"RESOLVED":"AUTO-CLEARED (PENALTY)" });
+  if(resolvedByOperator){ addScore(5); addInstructor("✓ "+label+" resolved correctly.", "ok"); }
+  renderAlarms();
+}
+function tickAlarms(){
+  Object.keys(activeAlarms).forEach(id=>{
+    activeAlarms[id].countdown -= 1;
+    if(activeAlarms[id].countdown <= 0){
+      // unresolved alarm -> mistake penalty, auto clear
+      const lbl = activeAlarms[id].label;
+      addMistake("Unresolved alarm: "+lbl, guessGaugeKey(lbl), "Click \"Resolve\" in the Active Alarms panel as soon as an alarm appears — don't let the countdown reach zero.");
+      alarmHistory.unshift({ time: simClockString(), label:lbl, type:"AUTO-CLEARED (PENALTY)" });
+      if((mode==="exam"||mode==="expert") && (id==="esd")){
+        failSession("Failed to respond to Emergency Shutdown in time.");
+      }
+      delete activeAlarms[id];
+    }
+  });
+  renderAlarms();
+}
+
+/* random process alarms unrelated to emergencies */
+const RANDOM_ALARM_TYPES = ["High Temperature","Low Temperature","High Pressure","Low Pressure","Level High","Level Low","Valve Fault"];
+function maybeRandomAlarm(){
+  if(!PROC.htPumpsRunning) return;
+  const chance = mode==="expert" ? 0.045 : 0.02;
+  if(Math.random() < chance){
+    const type = RANDOM_ALARM_TYPES[Math.floor(Math.random()*RANDOM_ALARM_TYPES.length)];
+    const id = "rand_"+type.replace(/\s+/g,"_")+"_"+simTicks;
+    raiseAlarm(id, type, 20);
+  }
+}
+
+/* ---------------------------------------------------------------
+   6. AI INSTRUCTOR
+---------------------------------------------------------------- */
+function addInstructor(msg, kind){
+  const feed = document.getElementById("instructorFeed");
+  const div = document.createElement("div");
+  div.className = "instr-msg " + (kind||"");
+  div.innerHTML = `<div class="tag">${kind==='ok'?'Good':kind==='err'?'Alert':'Instructor'} · ${simClockString()}</div>${msg}`;
+  feed.appendChild(div);
+  while(feed.children.length > 40) feed.removeChild(feed.firstChild);
+}
+
+/* ---------------------------------------------------------------
+   7. SCORING
+---------------------------------------------------------------- */
+function addScore(n){ score += n; renderTopStats(); }
+
+function guessGaugeKey(label){
+  if(/Temperature/i.test(label)) return "temp";
+  if(/Pressure/i.test(label)) return "pressure";
+  if(/Vacuum/i.test(label)) return "vacuum";
+  if(/Level/i.test(label)) return "level";
+  return null;
+}
+
+function addMistake(reason, gaugeKey, solution){
+  mistakes += 1; score -= 5;
+  const sol = solution || "Review the current step's requirements in the checklist and complete them in order.";
+  mistakesLog.push({ time: simClockString(), reason, solution: sol });
+  addInstructor("✗ Operator error — "+reason+"<br><span style='color:#f4a300;'>💡 Solution: "+sol+"</span>", "err");
+  if(typeof flashMistake === "function") flashMistake(reason, gaugeKey || guessGaugeKey(reason), sol);
+  renderTopStats();
+}
+
+function flagEquipmentAlarm(key, ms){
+  const eq = EQUIPMENT[key];
+  if(!eq) return;
+  eq.alarm = true;
+  setTimeout(()=>{ eq.alarm = false; if(typeof updateDiagram === "function") updateDiagram(); }, ms||4000);
+}
+
+function failSession(reason){
+  failedSession = true;
+  addInstructor("🛑 UNSAFE OPERATION — SESSION FAILED: "+reason, "err");
+  generateReport(true, reason);
+}
+
+/* ---------------------------------------------------------------
+   8. SIM CLOCK
+---------------------------------------------------------------- */
+function simClockString(){
+  const totalMin = simTicks; // 1 tick ~ 1 minute baseline
+  const day = Math.floor(totalMin/1440);
+  const hh = Math.floor((totalMin%1440)/60).toString().padStart(2,"0");
+  const mm = Math.floor(totalMin%60).toString().padStart(2,"0");
+  return `Day ${day} · ${hh}:${mm}`;
+}
+
+/* ---------------------------------------------------------------
+   9. MAIN TICK LOOP (1 tick = 1 second real time)
+---------------------------------------------------------------- */
+function tick(){
+  if(failedSession || PROC.productionComplete) return;
+  simTicks += 1;
+
+  // ---- Temperature: automatic, driven by start-up stage ----
+  if(PROC.htPumpsRunning && PROC.temp < 130){
+    PROC.temp += 1.4;
+  }
+  if(PROC.steamHeatingF44 && PROC.steamHeatingF48 && PROC.temp < 150){
+    PROC.temp += 0.6;
+  }
+  if(activeAlarms["powerFail"]) PROC.temp -= 0.5;
+  PROC.temp = clamp(PROC.temp + (Math.random()-0.5)*0.6, 20, 160);
+
+  // ---- Pressure: automatic, follows steam availability ----
+  let pTarget = PROC.steamAvailable ? 3.2 : 1.0;
+  PROC.pressure += (pTarget - PROC.pressure)*0.08 + (Math.random()-0.5)*0.05;
+  PROC.pressure = clamp(PROC.pressure, 0, 12);
+
+  // ---- Vacuum: automatic ramp once UV-417 opened ----
+  if(PROC.vacuumRamping && !PROC.vacuumEstablished){
+    PROC.vacuum += 3;
+    if(PROC.vacuum >= 92){
+      PROC.vacuum = 92; PROC.vacuumEstablished = true;
+      addInstructor("Vacuum established and holding at 92%.","ok");
+    }
+  } else if(PROC.vacuumEstablished){
+    PROC.vacuum += (92-PROC.vacuum)*0.1 + (Math.random()-0.5)*1.2;
+    if(Math.random() < 0.01){ PROC.vacuum -= 18; raiseAlarm("vacDropRand_"+simTicks,"Low Vacuum — Monitor",18); }
+  }
+  PROC.vacuum = clamp(PROC.vacuum, 0, 98);
+
+  // Level (F-47)
+  if(PROC.f47Filled && PROC.level < 80){ PROC.level += 4; }
+  PROC.level = clamp(PROC.level,0,100);
+
+  // Flow
+  if(PROC.feedIntroduced){ PROC.flow = clamp(12 + (Math.random()-0.5)*2, 0, 30); }
+
+  // Residence timer
+  if(PROC.residenceStarted && !PROC.residenceComplete){
+    const rate = PROC.ffActive ? (10/60) : (1/60); // hours per tick
+    PROC.residenceHours += rate;
+    if(PROC.residenceHours >= PROC.residenceTarget){
+      PROC.residenceHours = PROC.residenceTarget;
+      PROC.residenceComplete = true;
+      addInstructor("Residence time complete. You may proceed to line-up D-43 / D-45.","ok");
+    }
+  }
+
+  // Purity
+  if(PROC.productTransferredF48 && PROC.purity < 99.97){
+    PROC.purity += 0.35 + Math.random()*0.1;
+    PROC.purity = clamp(PROC.purity,0,99.97);
+  }
+
+  maybeRandomAlarm();
+  tickAlarms();
+  pushTrend();
+  renderAll();
+}
+
+function clamp(v,min,max){ return Math.max(min, Math.min(max,v)); }
+
+function pushTrend(){
+  trendData.temp.push(PROC.temp);
+  trendData.pressure.push(PROC.pressure);
+  trendData.vacuum.push(PROC.vacuum);
+  trendData.level.push(PROC.level);
+  trendData.purity.push(PROC.purity);
+  trendData.flow.push(PROC.flow);
+  Object.keys(trendData).forEach(k=>{ if(trendData[k].length>TREND_LEN) trendData[k].shift(); });
+}
+
+let tickHandle = null;
+function startSimLoop(){ if(tickHandle) clearInterval(tickHandle); tickHandle = setInterval(tick, 1000); }
+
+/* ===================================================================
+   RENDER LAYER — diagram, gauges, trends, checklist, alarms, modals
+   =================================================================== */
+
+/* ---------------------------------------------------------------
+   DIAGRAM
+---------------------------------------------------------------- */
+const PIPES = [
+  // [x1,y1,x2,y2, kind]  kind: '' normal, 'steam', 'vacline'
+  [150,46,165,46,'steam'], [275,46,290,46,'steam'], [400,46,415,46,'steam'],
+  [535,46,550,46,''], [660,46,675,46,'vacline'],
+  [75,67,75,110,''], [175,67,175,110,''], [275,67,275,110,''], [375,67,375,110,''], [475,67,475,110,''],
+  [120,232,160,232,''], [270,232,290,232,''], [390,232,410,232,''],
+  [75,355,75,300,''], [175,355,175,300,''], [275,355,275,300,''], [375,355,375,300,''],
+  [495,327,440,327,''], [550,327,570,327,''],
+];
+
+function buildDiagram(){
+  const svg = document.getElementById("flowSvg");
+  svg.innerHTML = "";
+  // pipes first (so boxes sit on top)
+  PIPES.forEach(p=>{
+    const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+    line.setAttribute("x1",p[0]); line.setAttribute("y1",p[1]);
+    line.setAttribute("x2",p[2]); line.setAttribute("y2",p[3]);
+    line.setAttribute("class","pipe "+(p[4]||""));
+    line.dataset.kind = p[4]||"";
+    svg.appendChild(line);
+  });
+  // equipment boxes
+  Object.entries(EQUIPMENT).forEach(([key,eq])=>{
+    const g = document.createElementNS("http://www.w3.org/2000/svg","g");
+    g.setAttribute("transform",`translate(${eq.x},${eq.y})`);
+    g.style.cursor = "pointer";
+    g.addEventListener("click", ()=>openEqModal(key));
+
+    const rect = document.createElementNS("http://www.w3.org/2000/svg","rect");
+    rect.setAttribute("width",eq.w); rect.setAttribute("height",eq.h);
+    rect.setAttribute("rx",6);
+    rect.setAttribute("class","eq-box");
+    rect.id = "box_"+key;
+    g.appendChild(rect);
+
+    const label = document.createElementNS("http://www.w3.org/2000/svg","text");
+    label.setAttribute("x",eq.w/2); label.setAttribute("y",eq.h/2-4);
+    label.setAttribute("text-anchor","middle");
+    label.setAttribute("class","eq-label");
+    label.textContent = eq.name;
+    g.appendChild(label);
+
+    const sub = document.createElementNS("http://www.w3.org/2000/svg","text");
+    sub.setAttribute("x",eq.w/2); sub.setAttribute("y",eq.h/2+12);
+    sub.setAttribute("text-anchor","middle");
+    sub.setAttribute("class","eq-sub");
+    sub.id = "sub_"+key;
+    sub.textContent = eq.status;
+    g.appendChild(sub);
+
+    svg.appendChild(g);
+  });
+}
+
+function updateDiagram(){
+  Object.entries(EQUIPMENT).forEach(([key,eq])=>{
+    const box = document.getElementById("box_"+key);
+    const sub = document.getElementById("sub_"+key);
+    if(!box) return;
+    box.classList.remove("running","open","alarm");
+    if(eq.alarm) box.classList.add("alarm");
+    else if(eq.running || /Running|Open|Feeding|Lined Up|Available|Receiving|Cooling/.test(eq.status)) box.classList.add("running");
+    sub.textContent = eq.status;
+  });
+  // animate pipes when system is active
+  document.querySelectorAll(".pipe").forEach(line=>{
+    const kind = line.dataset.kind;
+    let active = false;
+    if(kind==="steam") active = PROC.steamAvailable;
+    else if(kind==="vacline") active = PROC.vacuumEstablished || PROC.vacuumRamping;
+    else active = PROC.htPumpsRunning || PROC.feedIntroduced;
+    line.classList.toggle("flowing", active);
+  });
+}
+
+/* ---------------------------------------------------------------
+   EQUIPMENT MODAL
+---------------------------------------------------------------- */
+function openEqModal(key){
+  const eq = EQUIPMENT[key];
+  document.getElementById("eqModalTitle").textContent = eq.name + "  ("+eq.cat+")";
+  const rows = [
+    ["Status", eq.status],
+    ["Running / Stopped", eq.running ? "Running" : "Stopped"],
+    ["Temperature", eq.temp.toFixed ? eq.temp.toFixed(1)+" °C" : eq.temp],
+    ["Pressure", (eq.pressure||0).toFixed(2)+" bar"],
+    ["Level", (eq.level||0).toFixed(0)+" %"],
+    ["Valve Position", (eq.valve||0).toFixed(0)+" %"],
+    ["Alarm Status", eq.alarm ? "⚠ ALARM ACTIVE" : "Normal"],
+  ];
+  document.getElementById("eqModalTable").innerHTML = rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+  document.getElementById("eqModal").classList.remove("hidden");
+}
+function closeEqModal(){ document.getElementById("eqModal").classList.add("hidden"); }
+
+/* ---------------------------------------------------------------
+   GAUGES
+---------------------------------------------------------------- */
+const GAUGE_DEFS = [
+  { key:"temp", label:"Temperature", unit:"°C", min:20, max:160, warn:130, danger:150 },
+  { key:"pressure", label:"Pressure", unit:"bar", min:0, max:12, warn:8, danger:10 },
+  { key:"vacuum", label:"Vacuum", unit:"%", min:0, max:100, warn:0, danger:0, inverse:true, warnLow:40, dangerLow:20 },
+  { key:"steamPressure", label:"Steam Pressure", unit:"bar", min:0, max:8, warn:6, danger:7 },
+  { key:"flow", label:"Flow", unit:"m³/h", min:0, max:30, warn:28, danger:30 },
+  { key:"level", label:"Tank Level (F-47)", unit:"%", min:0, max:100, warn:90, danger:95 },
+  { key:"purity", label:"Product Purity", unit:"%", min:90, max:100, warn:0, danger:0, target:99.9 },
+  { key:"residenceHours", label:"Residence Time", unit:"hrs", min:0, max:16, warn:0, danger:0 },
+];
+
+let mistakeFlags = {};
+function flashMistake(msg, gaugeKey, solution){
+  const toast = document.getElementById("mistakeToast");
+  if(toast){
+    toast.innerHTML = `<span class="mt-reason">⚠ MISTAKE: ${msg}</span><span class="mt-solution">💡 Fix: ${solution||"Follow the checklist order shown in the Start-up Sequence panel."}</span>`;
+    toast.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(()=> toast.classList.remove("show"), 4200);
+  }
+  document.body.classList.add("shake");
+  setTimeout(()=> document.body.classList.remove("shake"), 400);
+  if(gaugeKey){ mistakeFlags[gaugeKey] = Date.now() + 3000; }
+}
+
+function renderGauges(){
+  const grid = document.getElementById("gaugeGrid");
+  const now = Date.now();
+  grid.innerHTML = GAUGE_DEFS.map(g=>{
+    const val = PROC[g.key];
+    const pct = clamp((val-g.min)/(g.max-g.min)*100,0,100);
+    let color = "#4caf50";
+    if(g.inverse){ if(val < g.dangerLow) color="#e53935"; else if(val < g.warnLow) color="#f4a300"; }
+    else { if(g.danger && val>=g.danger) color="#e53935"; else if(g.warn && val>=g.warn) color="#f4a300"; }
+    const flashing = mistakeFlags[g.key] && now < mistakeFlags[g.key];
+    return `<div class="gauge ${flashing?'flash':''}">
+      <div class="gl"><span>${g.label}</span><span>${val.toFixed(1)} ${g.unit}</span></div>
+      <div class="gbar"><div style="width:${pct}%;background:${color};"></div></div>
+    </div>`;
+  }).join("");
+}
+
+/* ---------------------------------------------------------------
+   TRENDS (canvas mini line charts)
+---------------------------------------------------------------- */
+const TREND_DEFS = [
+  { key:"temp", label:"Temperature (°C)", color:"#ff8a3d", max:160 },
+  { key:"pressure", label:"Pressure (bar)", color:"#5dade2", max:12 },
+  { key:"vacuum", label:"Vacuum (%)", color:"#bb8fce", max:100 },
+  { key:"level", label:"Tank Level (%)", color:"#48c9b0", max:100 },
+  { key:"purity", label:"Purity (%)", color:"#82e0aa", max:100 },
+  { key:"flow", label:"Flow (m³/h)", color:"#f7dc6f", max:30 },
+];
+function buildTrendBoxes(){
+  const grid = document.getElementById("trendsGrid");
+  grid.innerHTML = TREND_DEFS.map(t=>`
+    <div class="trendbox">
+      <div class="tlabel">${t.label}</div>
+      <canvas class="trendcanvas" id="trend_${t.key}" width="220" height="70"></canvas>
+    </div>`).join("");
+}
+function drawTrends(){
+  TREND_DEFS.forEach(t=>{
+    const canvas = document.getElementById("trend_"+t.key);
+    if(!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const data = trendData[t.key];
+    if(!data || data.length<2) return;
+    ctx.strokeStyle = t.color; ctx.lineWidth = 1.6; ctx.beginPath();
+    data.forEach((v,i)=>{
+      const x = (i/(TREND_LEN-1))*canvas.width;
+      const y = canvas.height - clamp(v/t.max,0,1)*canvas.height;
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  });
+}
+
+/* ---------------------------------------------------------------
+   STEP CONSOLE + CHECKLIST
+---------------------------------------------------------------- */
+function renderStepCard(){
+  const step = STEPS[currentStepIndex];
+  document.getElementById("stepNumTag").textContent = "STEP "+step.id;
+  document.getElementById("stepTitle").textContent = step.title;
+  const hideHints = (mode==="exam"||mode==="expert");
+  document.getElementById("stepDesc").textContent = hideHints ? "" : step.desc;
+  document.getElementById("stepDisplay").textContent = step.id+" / 20";
+
+  const actWrap = document.getElementById("stepActions");
+  actWrap.innerHTML = "";
+  step.actions.forEach((a,idx)=>{
+    const btn = document.createElement("button");
+    btn.className = "actbtn";
+    btn.textContent = a.label;
+    btn.onclick = ()=> performAction(idx);
+    actWrap.appendChild(btn);
+  });
+
+  // residence box visibility
+  const rBox = document.getElementById("residenceBox");
+  if(step.id===14){
+    rBox.classList.add("show");
+    document.getElementById("residTimeVal").textContent = PROC.residenceHours.toFixed(1)+" / "+PROC.residenceTarget.toFixed(1)+" hrs";
+    document.getElementById("residProgress").style.width = clamp(PROC.residenceHours/PROC.residenceTarget*100,0,100)+"%";
+  } else {
+    rBox.classList.remove("show");
+  }
+
+  renderChecklist();
+}
+
+function performAction(actionIdx){
+  const step = STEPS[currentStepIndex];
+  const action = step.actions[actionIdx];
+  const res = action.requires();
+  if(!res.ok){
+    addMistake(res.msg, null, res.sol);
+    raiseAlarm("seq_"+simTicks, "Sequence Violation: "+res.msg, 14);
+    return;
+  }
+  action.exec();
+  addScore(10);
+  addInstructor("✓ "+action.label+" — Correct.", "ok");
+
+  // advance step only when ALL actions of current step are functionally satisfied
+  if(stepSatisfied(step)){
+    advanceStep();
+  }
+  renderAll();
+}
+
+function stepSatisfied(step){
+  switch(step.id){
+    case 14: return PROC.residenceComplete; // requires confirm action after complete
+    default: return step.actions.every(a=>a.requires().ok===true ? true : false) || true; // single-action steps auto-pass after exec
+  }
+}
+
+function advanceStep(){
+  if(currentStepIndex < STEPS.length-1){
+    currentStepIndex += 1;
+    addInstructor("Proceed to: "+STEPS[currentStepIndex].title, "tip");
+  }
+}
+
+function renderChecklist(){
+  const wrap = document.getElementById("checklist");
+  wrap.innerHTML = STEPS.map((s,i)=>{
+    const cls = i<currentStepIndex ? "done" : (i===currentStepIndex ? "current" : "");
+    return `<div class="cl-item ${cls}"><span class="dot"></span><span>STEP ${s.id}: ${s.title}</span></div>`;
+  }).join("");
+  const pct = Math.round((currentStepIndex/(STEPS.length-1))*100);
+  document.getElementById("progressBadge").textContent = pct+"%";
+}
+
+/* ---------------------------------------------------------------
+   ALARMS RENDER
+---------------------------------------------------------------- */
+function renderAlarms(){
+  const wrap = document.getElementById("activeAlarms");
+  const ids = Object.keys(activeAlarms);
+  document.getElementById("alarmCountBadge").textContent = ids.length;
+  if(ids.length===0){
+    wrap.innerHTML = `<div class="alarm-none">✓ No active alarms</div>`;
+  } else {
+    wrap.innerHTML = ids.map(id=>{
+      const a = activeAlarms[id];
+      return `<div class="alarm-active"><span>⚠ ${a.label} <small style="opacity:.6;">(${a.countdown}s)</small></span>
+        <button onclick="resolveAlarmManually('${id}')">Resolve</button></div>`;
+    }).join("");
+  }
+  document.getElementById("alarmHistory").innerHTML = alarmHistory.slice(0,30).map(h=>`<div>[${h.time}] ${h.label} — ${h.type}</div>`).join("");
+}
+function resolveAlarmManually(id){
+  // check if it's a defined emergency with recovery logic
+  const em = EMERGENCIES.find(e=>e.id===id);
+  if(em){ em.recover(); }
+  else { clearAlarm(id, true); }
+  renderAll();
+}
+
+/* ---------------------------------------------------------------
+   EMERGENCY PANEL
+---------------------------------------------------------------- */
+function renderEmergencyPanel(){
+  const grid = document.getElementById("emergencyGrid");
+  grid.innerHTML = EMERGENCIES.map(e=>{
+    const active = !!activeAlarms[e.id];
+    return `<button class="emerbtn" onclick="triggerEmergency('${e.id}')" ${active?"disabled":""}>
+      ${active? "Active: "+e.label : "⚡ "+e.label}</button>`;
+  }).join("");
+}
+function triggerEmergency(id){
+  const em = EMERGENCIES.find(e=>e.id===id);
+  if(!em) return;
+  em.trigger();
+  addInstructor("Training scenario injected: "+em.label+". Respond using the Resolve button in Active Alarms.","tip");
+  renderAll();
+}
+
+/* ---------------------------------------------------------------
+   TOP STATS
+---------------------------------------------------------------- */
+function renderTopStats(){
+  document.getElementById("simClock").textContent = simClockString();
+  document.getElementById("scoreDisplay").textContent = score;
+  document.getElementById("scoreDisplay").className = score>=0 ? "v good" : "v bad";
+  document.getElementById("mistakeDisplay").textContent = mistakes;
+  document.getElementById("mistakeDisplay").className = mistakes>5 ? "v bad" : (mistakes>2?"v warn":"v");
+}
+
+/* ---------------------------------------------------------------
+   MODE SWITCHING
+---------------------------------------------------------------- */
+function setMode(m){
+  mode = m;
+  document.querySelectorAll(".modebtn").forEach(b=>b.classList.toggle("active", b.dataset.mode===m));
+  document.getElementById("modeBadge").textContent = m.toUpperCase()+" MODE";
+  renderStepCard();
+}
+
+/* ---------------------------------------------------------------
+   SAVE / LOAD / RESET
+---------------------------------------------------------------- */
+const SAVE_KEY = "paSimSaveV1";
+function saveGame(){
+  const payload = { EQUIPMENT, PROC, currentStepIndex, score, mistakes, mistakesLog, alarmHistory, mode, simTicks, trendData };
+  localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  addInstructor("💾 Progress saved.","tip");
+}
+function loadGame(){
+  const raw = localStorage.getItem(SAVE_KEY);
+  if(!raw){ addInstructor("No saved session found.","err"); return; }
+  const data = JSON.parse(raw);
+  Object.assign(PROC, data.PROC);
+  Object.keys(data.EQUIPMENT).forEach(k=>{ if(EQUIPMENT[k]) Object.assign(EQUIPMENT[k], data.EQUIPMENT[k]); });
+  currentStepIndex = data.currentStepIndex; score = data.score; mistakes = data.mistakes;
+  mistakesLog = data.mistakesLog||[]; alarmHistory = data.alarmHistory||[];
+  mode = data.mode||"guided"; simTicks = data.simTicks||0; trendData = data.trendData||trendData;
+  setMode(mode);
+  renderAll();
+  addInstructor("📂 Session resumed from saved progress.","ok");
+}
+function resetGame(){
+  if(!confirm("Reset all progress? This cannot be undone.")) return;
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+}
+
+/* ---------------------------------------------------------------
+   REPORT
+---------------------------------------------------------------- */
+function generateReport(failed, failReason){
+  const elapsedTicks = simTicks - sessionStartTick;
+  const elapsedMin = elapsedTicks;
+  const maxScore = STEPS.length*10;
+  const pct = clamp((score/maxScore)*100,0,100);
+  const isExam = (mode==="exam"||mode==="expert");
+  const passed = !failed && pct>=70 && mistakes<=8;
+
+  document.getElementById("reportTitle").textContent = failed ? "🛑 Training Report — Session Failed" : "📋 Training Report";
+  const rows = [
+    ["Mode", mode.toUpperCase()],
+    ["Steps Completed", (failed?currentStepIndex:STEPS.length)+" / 20"],
+    ["Final Score", score+" pts ("+pct.toFixed(1)+"%)"],
+    ["Total Mistakes", mistakes],
+    ["Elapsed Training Time", elapsedMin+" min (sim)"],
+    ["Result", failed ? "FAIL — "+failReason : (isExam ? (passed?"PASS":"FAIL") : "Completed") ],
+  ];
+  document.getElementById("reportTable").innerHTML = rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+
+  document.getElementById("reportMistakes").innerHTML = mistakesLog.length
+    ? mistakesLog.map(m=>`<div>[${m.time}] <b>${m.reason}</b><br><span style="color:#7c93ad;">💡 ${m.solution||""}</span></div>`).join("")
+    : "<div>No mistakes recorded — excellent operation.</div>";
+
+  const recs = [];
+  if(mistakesLog.some(m=>/Sequence Violation/.test(m.reason))) recs.push("Review the start-up sequence order before re-attempting — several steps were attempted out of order.");
+  if(mistakesLog.some(m=>/Unresolved alarm/.test(m.reason))) recs.push("Respond to alarms faster — several alarms timed out unresolved.");
+  if(mistakes===0) recs.push("Outstanding discipline — zero recorded mistakes.");
+  if(!recs.length) recs.push("Continue practicing in Exam Mode to build speed and consistency.");
+  document.getElementById("reportRecs").innerHTML = recs.map(r=>`<div>• ${r}</div>`).join("");
+
+  document.getElementById("reportModal").classList.remove("hidden");
+  document.getElementById("reportButtons").classList.remove("hidden");
+}
+
+/* ---------------------------------------------------------------
+   MASTER RENDER
+---------------------------------------------------------------- */
+function renderAll(){
+  updateDiagram();
+  renderGauges();
+  drawTrends();
+  renderStepCard();
+  renderAlarms();
+  renderEmergencyPanel();
+  renderTopStats();
+}
+
+/* ---------------------------------------------------------------
+   INIT
+---------------------------------------------------------------- */
+function wireGlobalControls(){
+  document.querySelectorAll("#modeBarTop .modebtn").forEach(b=>{
+    b.addEventListener("click", ()=> setMode(b.dataset.mode));
+  });
+  document.getElementById("saveBtn").addEventListener("click", saveGame);
+  document.getElementById("loadBtn").addEventListener("click", loadGame);
+  document.getElementById("resetBtn").addEventListener("click", resetGame);
+
+  document.getElementById("ffBtn").addEventListener("click", ()=>{
+    PROC.ffActive = !PROC.ffActive;
+    document.getElementById("ffBtn").textContent = PROC.ffActive ? "⏸ Normal Speed" : "⏩ Fast Forward x10";
+  });
+  document.getElementById("ffMaxBtn").addEventListener("click", ()=>{
+    if(PROC.residenceStarted && !PROC.residenceComplete){
+      PROC.residenceHours = PROC.residenceTarget;
+      PROC.residenceComplete = true;
+      addInstructor("Residence time skipped to completion (training mode).","tip");
+      renderAll();
+    }
+  });
+}
+
+function init(){
+  buildDiagram();
+  buildTrendBoxes();
+  wireGlobalControls();
+  renderAll();
+  startSimLoop();
+
+  // welcome overlay logic
+  const hasSave = !!localStorage.getItem(SAVE_KEY);
+  if(hasSave){
+    document.getElementById("resumeRow").classList.remove("hidden");
+    document.getElementById("resumeBtn").classList.remove("hidden");
+  }
+  document.querySelectorAll("#welcomeOverlay .modebtn").forEach(b=>{
+    b.addEventListener("click", ()=>{
+      document.querySelectorAll("#welcomeOverlay .modebtn").forEach(x=>x.classList.remove("active"));
+      b.classList.add("active");
+      mode = b.dataset.mode;
+    });
+  });
+  document.getElementById("startBtn").addEventListener("click", ()=>{
+    setMode(mode);
+    sessionStartTick = simTicks;
+    document.getElementById("welcomeOverlay").classList.add("hidden");
+  });
+  document.getElementById("resumeBtn").addEventListener("click", ()=>{
+    loadGame();
+    document.getElementById("welcomeOverlay").classList.add("hidden");
+  });
+}
+
+document.addEventListener("DOMContentLoaded", init);
+
+</script>
+</body>
+</html>
